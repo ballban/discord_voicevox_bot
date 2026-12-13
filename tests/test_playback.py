@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -346,6 +347,36 @@ def test_play_voice_file_stops_and_cleans_source_when_cancelled(monkeypatch):
 
         stop.assert_called_once_with()
         source.cleanup.assert_called_once_with()
+
+    asyncio.run(scenario())
+
+
+def test_play_voice_file_warns_when_dave_session_is_not_ready(monkeypatch, caplog):
+    async def scenario():
+        source = Mock()
+        monkeypatch.setattr(
+            "app.playback.discord.FFmpegPCMAudio",
+            lambda **_kwargs: source,
+        )
+
+        def play(_source, after):
+            after(None)
+
+        voice_client = SimpleNamespace(
+            is_connected=lambda: True,
+            play=play,
+            is_playing=lambda: False,
+            stop=lambda: None,
+            _connection=SimpleNamespace(
+                dave_protocol_version=1,
+                can_encrypt=False,
+                dave_session=None,
+            ),
+        )
+        with caplog.at_level(logging.WARNING, logger="app.playback"):
+            await play_voice_file(voice_client, Path("sample.wav"))
+
+        assert "DAVE protocol v1 is active, but dave_session is not ready" in caplog.text
 
     asyncio.run(scenario())
 

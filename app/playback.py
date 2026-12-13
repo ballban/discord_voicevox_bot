@@ -302,10 +302,27 @@ class PlaybackQueue:
             self._stopping = False
 
 
+def _warn_if_dave_not_ready(voice_client: discord.VoiceClient) -> None:
+    connection = getattr(voice_client, "_connection", None)
+    if connection is None:
+        return
+    dave_version = getattr(connection, "dave_protocol_version", 0)
+    can_encrypt = getattr(connection, "can_encrypt", True)
+    if isinstance(dave_version, int) and dave_version > 0 and can_encrypt is False:
+        logger.warning(
+            "Voice DAVE protocol v%d is active, but dave_session is not ready "
+            "(dave_session=%s); audio may be silent to listeners.",
+            dave_version,
+            type(getattr(connection, "dave_session", None)).__name__,
+        )
+
+
 async def play_voice_file(voice_client: discord.VoiceClient, path: Path) -> None:
     """Play a WAV file and await Discord's completion callback."""
     if not voice_client.is_connected():
         raise RuntimeError("Voice client is not connected.")
+
+    _warn_if_dave_not_ready(voice_client)
 
     loop = asyncio.get_running_loop()
     finished: asyncio.Future[None] = loop.create_future()

@@ -39,6 +39,25 @@ def test_cache_write_creates_parent_and_file(tmp_path):
     assert path.read_bytes() == b"RIFF"
 
 
+def test_cache_write_applies_world_readable_mode(tmp_path, monkeypatch):
+    chmod_calls = []
+    real_chmod = os.chmod
+
+    def recording_chmod(target, mode):
+        chmod_calls.append((target, mode))
+        real_chmod(target, mode)
+
+    monkeypatch.setattr("app.atomic_write.os.chmod", recording_chmod)
+    cache = AudioCache(tmp_path / "audio")
+    path = cache.path_for("hello", "style speaker")
+
+    cache.write(path, b"RIFF")
+
+    assert len(chmod_calls) == 1
+    assert chmod_calls[0][1] == 0o644
+    assert path.read_bytes() == b"RIFF"
+
+
 def test_cache_entry_expires_after_thirty_days(tmp_path):
     cache = AudioCache(tmp_path / "audio")
     path = cache.path_for("hello", "style speaker")

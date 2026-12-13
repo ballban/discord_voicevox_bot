@@ -1,11 +1,11 @@
 import json
 import logging
 import os
-import tempfile
 from pathlib import Path
 from threading import RLock
 from typing import TypeGuard, cast
 
+from .atomic_write import write_atomically
 from .speed import DEFAULT_SPEED_SCALE, normalize_speed_scale
 
 logger = logging.getLogger(__name__)
@@ -175,31 +175,8 @@ class UserRepository:
 
     @staticmethod
     def _write_json_atomically(path: Path, data: object) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary_path: str | None = None
-        try:
-            with tempfile.NamedTemporaryFile(
-                mode="w",
-                encoding="utf-8",
-                newline="\n",
-                dir=path.parent,
-                prefix=f".{path.name}.",
-                suffix=".tmp",
-                delete=False,
-            ) as temporary:
-                temporary_path = temporary.name
-                json.dump(data, temporary, ensure_ascii=False, indent=4)
-                temporary.write("\n")
-                temporary.flush()
-                os.fsync(temporary.fileno())
-            os.replace(temporary_path, path)
-            temporary_path = None
-        finally:
-            if temporary_path is not None:
-                try:
-                    os.unlink(temporary_path)
-                except FileNotFoundError:
-                    pass
+        serialized = json.dumps(data, ensure_ascii=False, indent=4) + "\n"
+        write_atomically(path, serialized)
 
     def get_user(self, user_id: int) -> User:
         normalized_id = int(user_id)

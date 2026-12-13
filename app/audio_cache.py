@@ -1,11 +1,11 @@
 import hashlib
 import logging
 import os
-import tempfile
 import time
 from datetime import timedelta
 from pathlib import Path
 
+from .atomic_write import write_atomically
 from .speed import (
     DEFAULT_SPEED_SCALE,
     format_speed_scale,
@@ -81,26 +81,4 @@ class AudioCache:
         return removed
 
     def write(self, path: str | os.PathLike[str], content: bytes) -> None:
-        path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary_path: str | None = None
-        try:
-            with tempfile.NamedTemporaryFile(
-                mode="wb",
-                dir=path.parent,
-                prefix=f".{path.name}.",
-                suffix=".tmp",
-                delete=False,
-            ) as temporary:
-                temporary_path = temporary.name
-                temporary.write(content)
-                temporary.flush()
-                os.fsync(temporary.fileno())
-            os.replace(temporary_path, path)
-            temporary_path = None
-        finally:
-            if temporary_path is not None:
-                try:
-                    os.unlink(temporary_path)
-                except FileNotFoundError:
-                    pass
+        write_atomically(path, content)
