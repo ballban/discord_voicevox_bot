@@ -8,7 +8,7 @@ from app.config import DEFAULT_VOICEVOX_URL, Settings
 def test_settings_from_env_reads_supported_values(monkeypatch, tmp_path):
     data_path = tmp_path / "users.json"
     audio_path = tmp_path / "audio"
-    monkeypatch.setenv("discord_token", "token")
+    monkeypatch.setenv("DISCORD_TOKEN", "token")
     monkeypatch.setenv("VOICEVOX_URL", "http://voicevox:50021")
     monkeypatch.setenv("DATA_PATH", str(data_path))
     monkeypatch.setenv("AUDIO_PATH", str(audio_path))
@@ -28,7 +28,7 @@ def test_settings_from_env_reads_supported_values(monkeypatch, tmp_path):
 
 
 def test_settings_from_env_uses_defaults_without_optional_values(monkeypatch):
-    monkeypatch.setenv("discord_token", "token")
+    monkeypatch.setenv("DISCORD_TOKEN", "token")
     for name in (
         "VOICEVOX_URL",
         "DATA_PATH",
@@ -60,7 +60,7 @@ def test_settings_from_env_uses_defaults_without_optional_values(monkeypatch):
     ],
 )
 def test_settings_from_env_rejects_invalid_positive_float(name, value, monkeypatch):
-    monkeypatch.setenv("discord_token", "token")
+    monkeypatch.setenv("DISCORD_TOKEN", "token")
     monkeypatch.setenv(name, value)
 
     with pytest.raises(RuntimeError, match=name):
@@ -70,7 +70,7 @@ def test_settings_from_env_rejects_invalid_positive_float(name, value, monkeypat
 def test_settings_from_env_strips_token_and_paths(monkeypatch, tmp_path):
     data_path = tmp_path / "users.json"
     audio_path = tmp_path / "audio"
-    monkeypatch.setenv("discord_token", "  token  ")
+    monkeypatch.setenv("DISCORD_TOKEN", "  token  ")
     monkeypatch.setenv("DATA_PATH", f"  {data_path}  ")
     monkeypatch.setenv("AUDIO_PATH", f"  {audio_path}  ")
 
@@ -84,8 +84,7 @@ def test_settings_from_env_strips_token_and_paths(monkeypatch, tmp_path):
 def test_settings_from_env_turns_whitespace_token_into_empty_optional_value(
     monkeypatch,
 ):
-    monkeypatch.setenv("discord_token", "   ")
-    monkeypatch.delenv("DISCORD_TOKEN", raising=False)
+    monkeypatch.setenv("DISCORD_TOKEN", "   ")
 
     settings = Settings.from_env(require_token=False)
 
@@ -93,31 +92,17 @@ def test_settings_from_env_turns_whitespace_token_into_empty_optional_value(
 
 
 def test_settings_from_env_requires_token(monkeypatch):
-    monkeypatch.delenv("discord_token", raising=False)
     monkeypatch.delenv("DISCORD_TOKEN", raising=False)
 
-    with pytest.raises(RuntimeError, match="discord_token"):
+    with pytest.raises(RuntimeError, match="DISCORD_TOKEN"):
         Settings.from_env()
 
 
-def test_settings_from_env_accepts_uppercase_discord_token_fallback(monkeypatch):
-    monkeypatch.delenv("discord_token", raising=False)
-    monkeypatch.setenv("DISCORD_TOKEN", "  upper-token  ")
-
-    settings = Settings.from_env()
-
-    assert settings.discord_token == "upper-token"
-
-
-def test_settings_from_env_prefers_lowercase_discord_token(monkeypatch):
+def test_settings_from_env_does_not_read_lowercase_discord_token(monkeypatch):
     monkeypatch.setattr(
         "app.config.os.environ",
-        {
-            "discord_token": "lower-token",
-            "DISCORD_TOKEN": "upper-token",
-        },
+        {"discord_token": "lower-token"},
     )
 
-    settings = Settings.from_env()
-
-    assert settings.discord_token == "lower-token"
+    with pytest.raises(RuntimeError, match="DISCORD_TOKEN"):
+        Settings.from_env()
