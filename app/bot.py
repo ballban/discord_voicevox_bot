@@ -23,6 +23,17 @@ logger = logging.getLogger(__name__)
 
 SPEAKER_LOAD_ATTEMPTS = 3
 SPEAKER_LOAD_RETRY_DELAY = 5.0
+MAX_PLAYBACK_ERROR_DETAIL_LENGTH = 1800
+
+
+def _format_playback_error(error: Exception) -> str:
+    """Format a playback or synthesis error for a Discord text channel."""
+    detail = str(error).strip()
+    error_text = f"{type(error).__name__}: {detail}" if detail else type(error).__name__
+    safe_detail = error_text.replace("```", "` ` `")
+    if len(safe_detail) > MAX_PLAYBACK_ERROR_DETAIL_LENGTH:
+        safe_detail = safe_detail[: MAX_PLAYBACK_ERROR_DETAIL_LENGTH - 3] + "..."
+    return f"読み上げに失敗したのだ。\n```\n{safe_detail}\n```"
 
 
 async def _disconnect_remaining_voice_clients(
@@ -66,6 +77,7 @@ class VoiceVoxBot(discord.Client):
             self._play_item,
             idle_timeout=settings.queue_idle_timeout,
             preparer=self._prepare_item,
+            on_error=self._on_playback_error,
         )
         self._cleanup_task: asyncio.Task[None] | None = None
         self._idle_voice_since: dict[int, float] = {}
@@ -184,6 +196,43 @@ class VoiceVoxBot(discord.Client):
             user = self.user_data.get_user(item.user_id)
             speaker_name = self.voicevox.get_speaker_name(user.sound)
         logger.info("Speaker: %s, Text: %s", speaker_name, item.text)
+
+    async def _resolve_text_channel(self, channel_id: int) -> object | None:
+        channel = self.get_channel(channel_id)
+        if channel is not None:
+            return channel
+        try:
+            return await self.fetch_channel(channel_id)
+        except discord.HTTPException as error:
+            logger.warning(
+                "Could not fetch text channel %s to report playback error: %s",
+                channel_id,
+                error,
+            )
+            return None
+
+    async def _on_playback_error(
+        self,
+        state: GuildState,
+        _item: PlaybackItem,
+        error: Exception,
+    ) -> None:
+        channel = await self._resolve_text_channel(state.text_channel_id)
+        send = getattr(channel, "send", None)
+        if not callable(send):
+            logger.warning(
+                "Text channel %s is unavailable for playback error reporting.",
+                state.text_channel_id,
+            )
+            return
+        try:
+            await send(_format_playback_error(error))
+        except discord.HTTPException as send_error:
+            logger.warning(
+                "Could not send playback error to channel %s: %s",
+                state.text_channel_id,
+                send_error,
+            )
 
     async def close(self) -> None:
         if self._cleanup_task is not None and not self._cleanup_task.done():

@@ -27,10 +27,16 @@ class GuildRuntimeManager:
             Awaitable[PlaybackItem],
         ]
         | None = None,
+        on_error: Callable[
+            [GuildState, PlaybackItem, Exception],
+            Awaitable[None],
+        ]
+        | None = None,
     ):
         self._player = player
         self._idle_timeout = idle_timeout
         self._preparer = preparer
+        self._on_error = on_error
         self._states: dict[int, GuildState] = {}
 
     def get(self, guild_id: int) -> GuildState | None:
@@ -54,22 +60,33 @@ class GuildRuntimeManager:
                 text_channel_id=int(text_channel_id),
                 playback=None,  # type: ignore[arg-type]
             )
-            if self._preparer is None:
-                state.playback = PlaybackQueue(
-                    lambda item: self._player(state, item),
-                    idle_timeout=self._idle_timeout,
-                )
-            else:
+            prepare = None
+            if self._preparer is not None:
                 preparer = self._preparer
 
-                async def prepare(item: PlaybackItem) -> PlaybackItem:
+                async def prepare_item(item: PlaybackItem) -> PlaybackItem:
                     return await preparer(state, item)
 
-                state.playback = PlaybackQueue(
-                    lambda item: self._player(state, item),
-                    idle_timeout=self._idle_timeout,
-                    prepare=prepare,
-                )
+                prepare = prepare_item
+
+            on_error = None
+            if self._on_error is not None:
+                error_handler = self._on_error
+
+                async def handle_error(
+                    item: PlaybackItem,
+                    error: Exception,
+                ) -> None:
+                    await error_handler(state, item, error)
+
+                on_error = handle_error
+
+            state.playback = PlaybackQueue(
+                lambda item: self._player(state, item),
+                idle_timeout=self._idle_timeout,
+                prepare=prepare,
+                on_error=on_error,
+            )
             self._states[normalized_id] = state
         else:
             state.text_channel_id = int(text_channel_id)

@@ -4,7 +4,11 @@ from types import SimpleNamespace
 
 import discord
 
-from app.bot import VoiceVoxBot, _disconnect_remaining_voice_clients
+from app.bot import (
+    VoiceVoxBot,
+    _disconnect_remaining_voice_clients,
+    _format_playback_error,
+)
 from app.config import Settings
 from app.playback import PlaybackItem
 from app.voicevox import VoiceVoxError
@@ -165,3 +169,118 @@ def test_prepare_item_passes_speaker_override():
         assert prepared.speaker_id == 3
 
     asyncio.run(scenario())
+
+
+def test_bot_sends_voicevox_error_to_current_text_channel(monkeypatch):
+    async def scenario():
+        sent_messages = []
+
+        class Channel:
+            async def send(self, content):
+                sent_messages.append(content)
+
+        class VoiceClient:
+            channel = object()
+
+            def is_connected(self):
+                return True
+
+            def is_playing(self):
+                return False
+
+            async def disconnect(self, force=False):
+                pass
+
+        class Speech:
+            async def synthesize(
+                self,
+                _text,
+                _user_id,
+                speaker_id=None,
+                speed_scale=None,
+            ):
+                raise VoiceVoxError("VOICEVOX timed out on /audio_query.")
+
+        class VoiceVox:
+            async def close(self):
+                pass
+
+        async def close_client(_self):
+            pass
+
+        monkeypatch.setattr(discord.Client, "close", close_client)
+        bot = VoiceVoxBot(
+            Settings(queue_idle_timeout=0.05),
+            user_data=object(),
+            voicevox=VoiceVox(),
+            speech=Speech(),
+        )
+        channel = Channel()
+        bot.get_channel = lambda channel_id: channel if channel_id == 456 else None
+
+        try:
+            state = await bot.runtimes.configure(123, VoiceClient(), 456)
+            await bot.runtimes.enqueue(
+                123,
+                PlaybackItem("ウィィィッス！どうもー、しゃむだもんでーす", 999),
+            )
+            await state.playback.wait_until_empty()
+        finally:
+            await bot.close()
+
+        assert len(sent_messages) == 1
+        assert "読み上げに失敗したのだ。" in sent_messages[0]
+        assert "VoiceVoxError: VOICEVOX timed out on /audio_query." in sent_messages[0]
+
+    asyncio.run(scenario())
+
+
+def test_bot_fetches_channel_and_ignores_http_error_when_reporting(monkeypatch):
+    async def scenario():
+        fetched = []
+
+        class Channel:
+            async def send(self, _content):
+                raise discord.HTTPException(SimpleNamespace(status=403, reason="Forbidden"), "missing permissions")
+
+        class VoiceVox:
+            async def close(self):
+                pass
+
+        async def close_client(_self):
+            pass
+
+        monkeypatch.setattr(discord.Client, "close", close_client)
+        bot = VoiceVoxBot(
+            Settings(),
+            user_data=object(),
+            voicevox=VoiceVox(),
+            speech=object(),
+        )
+        bot.get_channel = lambda _channel_id: None
+
+        async def fetch_channel(channel_id):
+            fetched.append(channel_id)
+            return Channel()
+
+        bot.fetch_channel = fetch_channel
+
+        try:
+            await bot._on_playback_error(
+                SimpleNamespace(text_channel_id=789),
+                PlaybackItem("test", 1),
+                VoiceVoxError("VOICEVOX timed out on /audio_query."),
+            )
+        finally:
+            await bot.close()
+
+        assert fetched == [789]
+
+    asyncio.run(scenario())
+
+
+def test_format_playback_error_escapes_code_fences_and_truncates():
+    message = _format_playback_error(RuntimeError("```" + "x" * 2500))
+    assert len(message) <= 2000
+    assert "```x" not in message
+    assert message.endswith("...\n```")

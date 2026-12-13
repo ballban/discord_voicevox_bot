@@ -47,6 +47,7 @@ class PlaybackQueue:
         idle_timeout: float | None = 300.0,
         prepare: Callable[[PlaybackItem], Awaitable[PlaybackItem]] | None = None,
         max_queue_size: int = DEFAULT_QUEUE_MAX_SIZE,
+        on_error: Callable[[PlaybackItem, Exception], Awaitable[None]] | None = None,
     ):
         if max_queue_size < 1:
             raise ValueError("max_queue_size must be positive.")
@@ -60,6 +61,7 @@ class PlaybackQueue:
         self._pending_count = 0
         self._player = player
         self._prepare = prepare or self._identity
+        self._on_error = on_error
         self._idle_timeout = idle_timeout
         self._synthesis_worker: asyncio.Task[None] | None = None
         self._playback_worker: asyncio.Task[None] | None = None
@@ -152,6 +154,20 @@ class PlaybackQueue:
                 exc_info=True,
             )
 
+    async def _notify_error(
+        self,
+        item: PlaybackItem,
+        error: Exception,
+    ) -> None:
+        if self._on_error is None:
+            return
+        try:
+            await self._on_error(item, error)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Reporting playback error failed: %s", item.text)
+
     async def _next_input(self) -> PlaybackItem | None:
         if self._idle_timeout is None:
             return await self.queue.get()
@@ -207,10 +223,11 @@ class PlaybackQueue:
                     self._schedule_status(item.status, "mark_failed")
                     self._release_pending()
                     raise
-                except Exception:
+                except Exception as error:
                     logger.exception("Preparing playback item failed: %s", item.text)
                     self._schedule_status(item.status, "mark_failed")
                     self._release_pending()
+                    await self._notify_error(item, error)
                 finally:
                     self.queue.task_done()
         finally:
@@ -230,9 +247,10 @@ class PlaybackQueue:
                 except asyncio.CancelledError:
                     self._schedule_status(item.status, "mark_failed")
                     raise
-                except Exception:
+                except Exception as error:
                     logger.exception("Playback item failed: %s", item.text)
                     self._schedule_status(item.status, "mark_failed")
+                    await self._notify_error(item, error)
                 else:
                     self._schedule_status(item.status, "mark_completed")
                 finally:

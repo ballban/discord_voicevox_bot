@@ -348,3 +348,87 @@ def test_play_voice_file_stops_and_cleans_source_when_cancelled(monkeypatch):
         source.cleanup.assert_called_once_with()
 
     asyncio.run(scenario())
+
+
+def test_playback_queue_reports_prepare_and_player_errors_and_continues():
+    async def scenario():
+        reported = []
+        played = []
+
+        async def prepare(item):
+            if item.text == "bad-prepare":
+                raise RuntimeError("prepare boom")
+            return item
+
+        async def player(item):
+            if item.text == "bad-play":
+                raise RuntimeError("play boom")
+            played.append(item.text)
+
+        async def on_error(item, error):
+            reported.append((item.text, str(error)))
+            if item.text == "bad-prepare":
+                raise RuntimeError("report failed")
+
+        queue = PlaybackQueue(
+            player,
+            idle_timeout=0.05,
+            prepare=prepare,
+            on_error=on_error,
+        )
+        await queue.enqueue(PlaybackItem("bad-prepare", 1))
+        await queue.enqueue(PlaybackItem("bad-play", 1))
+        await queue.enqueue(PlaybackItem("good", 1))
+        await queue.wait_until_empty()
+        await queue.stop()
+
+        assert reported == [
+            ("bad-prepare", "prepare boom"),
+            ("bad-play", "play boom"),
+        ]
+        assert played == ["good"]
+        assert queue.pending_count == 0
+
+    asyncio.run(scenario())
+
+
+def test_guild_runtime_reports_errors_with_current_state():
+    async def scenario():
+        reported = []
+
+        class VoiceClient:
+            channel = object()
+
+            def is_connected(self):
+                return True
+
+            def is_playing(self):
+                return False
+
+            async def disconnect(self, force=False):
+                pass
+
+        async def preparer(_state, _item):
+            raise RuntimeError("VOICEVOX timed out on /audio_query.")
+
+        async def on_error(state, item, error):
+            reported.append((state.text_channel_id, item.text, str(error)))
+
+        manager = GuildRuntimeManager(
+            lambda _state, _item: asyncio.sleep(0),
+            idle_timeout=0.05,
+            preparer=preparer,
+            on_error=on_error,
+        )
+        voice_client = VoiceClient()
+        state = await manager.configure(123, voice_client, 456)
+        await manager.configure(123, voice_client, 789)
+        await manager.enqueue(123, PlaybackItem("hello", 1))
+        await state.playback.wait_until_empty()
+        await manager.disconnect(123)
+
+        assert reported == [
+            (789, "hello", "VOICEVOX timed out on /audio_query."),
+        ]
+
+    asyncio.run(scenario())
