@@ -3,10 +3,10 @@ services:
     image: ghcr.io/ballban/discord_voicevox_bot:latest
     container_name: discord_voicevox_bot
     restart: unless-stopped
+    env_file:
+      - /share/Container/discord_voicevox_bot/.env
     environment:
       TZ: Asia/Tokyo
-      DISCORD_TOKEN: your_discord_bot_token_here
-      VOICEVOX_URL: http://192.168.1.100:50021/
       DATA_PATH: /app/data/user_data.json
       AUDIO_PATH: /app/audio
     volumes:
