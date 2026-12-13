@@ -1,0 +1,43 @@
+services:
+  bot:
+    image: ghcr.io/ballban/discord_voicevox_bot:latest
+    container_name: discord_voicevox_bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      TZ: Asia/Tokyo
+      DATA_PATH: /app/data/user_data.json
+      AUDIO_PATH: /app/audio
+    volumes:
+      - /share/Container/discord_voicevox_bot/data:/app/data
+      - /share/Container/discord_voicevox_bot/audio:/app/audio
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+
+  # 可选：如果 NAS 上还没有单独运行 VOICEVOX Engine，可取消下方注释并用 Compose 同网络运行，
+  # 同时在 .env 中设置 VOICEVOX_URL=http://voicevox:50021/
+  # voicevox:
+  #   image: voicevox/voicevox_engine:cpu-latest
+  #   container_name: voicevox_engine
+  #   restart: unless-stopped
+  #   environment:
+  #     TZ: Asia/Tokyo
+  #   # 如需同时暴露给宿主机或其他容器访问，可取消下方端口映射注释
+  #   # ports:
+  #   #   - "50021:50021"
+
+  # 注意：NAS 上已存在开启 WATCHTOWER_LABEL_ENABLE=true 的 Watchtower 容器，
+  # 因此本文件不重复部署 Watchtower，仅通过上方 label 共用自动更新。
+  # 若未来需要独立部署，可参考以下配置：
+  # watchtower:
+  #   image: containrrr/watchtower:latest
+  #   container_name: watchtower
+  #   restart: unless-stopped
+  #   environment:
+  #     TZ: Asia/Tokyo
+  #     WATCHTOWER_LABEL_ENABLE: "true"
+  #     WATCHTOWER_CLEANUP: "true"
+  #     WATCHTOWER_POLL_INTERVAL: "300"
+  #   volumes:
+  #     - /var/run/docker.sock:/var/run/docker.sock

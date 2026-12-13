@@ -7,6 +7,7 @@ from discord import app_commands
 
 from .playback import PlaybackItem
 from .speed import DEFAULT_SPEED_SCALE, normalize_speed_scale
+from .version import format_build_time_discord, get_build_info
 from .voicevox import ALL_RANDOM_SPEAKER_ID, VoiceVoxError
 
 if TYPE_CHECKING:
@@ -368,7 +369,28 @@ def _register_set_exit_audio(bot: VoiceVoxBot) -> None:
             await inter.response.send_message("退場音声をリセットしました。")
 
 
+def _register_bot_status(bot: VoiceVoxBot) -> None:
+    @bot.tree.command(
+        name="bot_status",
+        description="ボットのバージョンと稼働状態を表示します。",
+    )
+    async def bot_status(inter: discord.Interaction) -> None:
+        build_info = getattr(bot, "build_info", None) or get_build_info()
+        speaker_dict = getattr(bot.voicevox, "speaker_dict", {})
+        style_count = sum(len(styles) for styles in speaker_dict.values())
+        voicevox_url = getattr(bot.voicevox, "url", None)
+        lines = [
+            f"バージョン: **`{build_info.version}`** (`{build_info.commit_sha}`)",
+            f"ビルド日時: {format_build_time_discord(build_info)}",
+            f"VOICEVOX話者数: **`{style_count}`**件",
+        ]
+        if voicevox_url:
+            lines.append(f"VOICEVOX接続先: `{voicevox_url}`")
+        await inter.response.send_message("\n".join(lines), ephemeral=True)
+
+
 def register_commands(bot: VoiceVoxBot) -> None:
+    _register_bot_status(bot)
     _register_reload_speakers(bot)
     _register_join(bot)
     _register_disconnect(bot)

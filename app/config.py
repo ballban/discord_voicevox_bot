@@ -40,9 +40,14 @@ class Settings:
 
     @classmethod
     def from_env(cls, *, require_token: bool = True) -> "Settings":
-        token = os.environ.get("discord_token", "").strip()
+        token = (
+            os.environ.get("discord_token", "").strip()
+            or os.environ.get("DISCORD_TOKEN", "").strip()
+        )
         if require_token and not token:
-            raise RuntimeError("The discord_token environment variable is required.")
+            raise RuntimeError(
+                "The discord_token (or DISCORD_TOKEN) environment variable is required."
+            )
 
         defaults = cls()
         voicevox_url = os.environ.get("VOICEVOX_URL", DEFAULT_VOICEVOX_URL).strip()

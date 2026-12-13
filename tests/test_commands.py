@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 from app.commands import register_commands
@@ -118,5 +119,33 @@ def test_join_rejects_nonexistent_text_channel_values():
             assert interaction.response.messages == [
                 ("指定した文字チャンネルが見つからないのだ。", {})
             ]
+
+    asyncio.run(scenario())
+
+
+def test_bot_status_reports_version_commit_build_time_and_voicevox(monkeypatch):
+    monkeypatch.setenv("BOT_VERSION", "1.2.3")
+    monkeypatch.setenv("BOT_COMMIT_SHA", "deadbeef999")
+    monkeypatch.setenv("BOT_BUILD_TIME", "2026-12-13T09:00:00Z")
+    expected_ts = int(datetime(2026, 12, 13, 9, 0, 0, tzinfo=timezone.utc).timestamp())
+
+    async def scenario():
+        bot = _Bot()
+        bot.voicevox.url = "http://voicevox:50021/"
+        bot.voicevox.speaker_dict = {"ずんだもん": {"ノーマル": 3, "あまあま": 4}}
+        register_commands(bot)
+        command = bot.tree.commands["bot_status"]
+        interaction = SimpleNamespace(response=_Response())
+
+        await command(interaction)
+
+        assert len(interaction.response.messages) == 1
+        content, kwargs = interaction.response.messages[0]
+        assert kwargs == {"ephemeral": True}
+        assert "1.2.3" in content
+        assert "deadbee" in content
+        assert f"<t:{expected_ts}:R>" in content
+        assert "2" in content
+        assert "http://voicevox:50021/" in content
 
     asyncio.run(scenario())

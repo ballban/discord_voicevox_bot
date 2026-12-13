@@ -85,6 +85,7 @@ def test_settings_from_env_turns_whitespace_token_into_empty_optional_value(
     monkeypatch,
 ):
     monkeypatch.setenv("discord_token", "   ")
+    monkeypatch.delenv("DISCORD_TOKEN", raising=False)
 
     settings = Settings.from_env(require_token=False)
 
@@ -93,6 +94,30 @@ def test_settings_from_env_turns_whitespace_token_into_empty_optional_value(
 
 def test_settings_from_env_requires_token(monkeypatch):
     monkeypatch.delenv("discord_token", raising=False)
+    monkeypatch.delenv("DISCORD_TOKEN", raising=False)
 
     with pytest.raises(RuntimeError, match="discord_token"):
         Settings.from_env()
+
+
+def test_settings_from_env_accepts_uppercase_discord_token_fallback(monkeypatch):
+    monkeypatch.delenv("discord_token", raising=False)
+    monkeypatch.setenv("DISCORD_TOKEN", "  upper-token  ")
+
+    settings = Settings.from_env()
+
+    assert settings.discord_token == "upper-token"
+
+
+def test_settings_from_env_prefers_lowercase_discord_token(monkeypatch):
+    monkeypatch.setattr(
+        "app.config.os.environ",
+        {
+            "discord_token": "lower-token",
+            "DISCORD_TOKEN": "upper-token",
+        },
+    )
+
+    settings = Settings.from_env()
+
+    assert settings.discord_token == "lower-token"
